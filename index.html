@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ShiftMate HUD Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      background-color: #060b0f;
+      color: #ecfdf5;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+    }
+    .hud-safe-pad {
+      padding-top: max(0.625rem, env(safe-area-inset-top));
+      padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+      padding-left: max(0.625rem, env(safe-area-inset-left));
+      padding-right: max(0.625rem, env(safe-area-inset-right));
+    }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    .shift-led {
+      height: 44px;
+      border-radius: 999px;
+      background-color: #13222a;
+      border: 1.5px solid #1e293b;
+      transition: background-color 80ms linear, box-shadow 80ms linear;
+    }
+    @media (min-width: 640px) {
+      .shift-led { height: 48px; }
+    }
+    .shift-led.on-green { background-color: #34d399; box-shadow: 0 0 14px rgba(52, 211, 153, 0.75); border-color: #6ee7b7; }
+    .shift-led.on-amber { background-color: #fbbf24; box-shadow: 0 0 14px rgba(251, 191, 36, 0.8); border-color: #fde68a; }
+    .shift-led.on-red { background-color: #f87171; box-shadow: 0 0 16px rgba(248, 113, 113, 0.9); border-color: #fecaca; }
+    @keyframes flashPerfect {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .flash-perfect { animation: flashPerfect 0.28s infinite; }
+  </style>
+</head>
+<body class="h-[100dvh] w-full flex flex-col justify-between items-center hud-safe-pad sm:p-4 bg-[#060b0f] overflow-hidden">
+  <div class="w-full h-full max-w-md sm:max-w-4xl bg-[#091217] border border-slate-800 rounded-2xl p-3 sm:p-5 shadow-2xl flex flex-col justify-between gap-2.5 overflow-hidden">
+
+    <!-- Header Row -->
+    <div class="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5 shrink-0">
+      <div>
+        <h1 class="text-base sm:text-xl font-extrabold tracking-wide text-emerald-400 leading-tight">
+          SHIFTMATE <span class="text-slate-200">HUD</span>
+        </h1>
+        <p class="text-[10px] sm:text-xs font-mono-tech text-slate-400 leading-tight">
+          Honda City MT • AUX/BT Stereo Tuned
+        </p>
+      </div>
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="btnAudio" type="button"
+          class="font-mono-tech text-xs font-bold px-2.5 py-2 rounded-lg border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-800 transition">
+          SND: OFF
+        </button>
+        <button id="btnStereo" type="button"
+          class="font-mono-tech text-xs font-bold px-2 py-2 rounded-lg border border-cyan-500/50 bg-cyan-950/70 text-cyan-300 hover:bg-cyan-900 transition">
+          BT/AUX
+        </button>
+        <button id="btnSamples" type="button"
+          class="font-mono-tech text-xs font-bold px-2.5 py-2 rounded-lg border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-800 transition">
+          WAVS: 0/3
+        </button>
+        <button id="btnSource" type="button"
+          class="font-mono-tech text-xs font-bold px-3 py-2 rounded-lg border border-emerald-500/60 bg-emerald-950 text-emerald-300 hover:bg-emerald-900 transition">
+          SRC: LIVE
+        </button>
+      </div>
+    </div>
+
+    <!-- Hidden Real-Audio Sample Loaders -->
+    <div id="sampleLoaderBar" class="hidden grid-cols-3 gap-1.5 bg-slate-950/90 p-1.5 rounded-xl border border-slate-800 shrink-0">
+      <label class="font-mono-tech text-[10px] font-bold py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-emerald-300 text-center cursor-pointer truncate">
+        <span id="lblSampleEngine">+ EXHAUST WAV</span>
+        <input id="fileEngine" type="file" accept="audio/*" class="hidden" />
+      </label>
+      <label class="font-mono-tech text-[10px] font-bold py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-amber-300 text-center cursor-pointer truncate">
+        <span id="lblSampleTurbo">+ TURBO WAV</span>
+        <input id="fileTurbo" type="file" accept="audio/*" class="hidden" />
+      </label>
+      <label class="font-mono-tech text-[10px] font-bold py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-red-300 text-center cursor-pointer truncate">
+        <span id="lblSamplePops">+ POPS WAV</span>
+        <input id="filePops" type="file" accept="audio/*" class="hidden" />
+      </label>
+    </div>
+
+    <!-- Drive Mode Controls -->
+    <div class="grid grid-cols-3 gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800 shrink-0">
+      <button type="button" data-mode="ECO" class="mode-btn font-mono-tech text-xs font-bold py-2.5 rounded-lg transition">ECO</button>
+      <button type="button" data-mode="NORMAL" class="mode-btn font-mono-tech text-xs font-bold py-2.5 rounded-lg transition">NORMAL</button>
+      <button type="button" data-mode="SPORT" class="mode-btn font-mono-tech text-xs font-bold py-2.5 rounded-lg transition">SPORT</button>
+    </div>
+
+    <!-- Core Gauge Row -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1 min-h-0">
+      <div class="bg-[#060b0f] border border-slate-800 rounded-xl p-3 flex flex-col items-center justify-center gap-1 min-h-0">
+        <span id="rpmValue" class="font-mono-tech text-6xl sm:text-7xl font-extrabold text-white leading-none tracking-tight">850</span>
+        <span class="font-mono-tech text-xs font-bold text-emerald-400 tracking-widest">RPM</span>
+      </div>
+
+      <div class="bg-[#060b0f] border border-slate-800 rounded-xl p-3 flex flex-col items-center justify-center gap-2 min-h-0">
+        <div class="flex items-baseline gap-1.5">
+          <span id="speedValue" class="font-mono-tech text-6xl sm:text-7xl font-extrabold text-white leading-none tracking-tight">0</span>
+          <span class="font-mono-tech text-xs font-bold text-slate-400">KM/H</span>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <span id="gearBadge" class="font-mono-tech text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-500/50">GEAR 1</span>
+          <span id="slopeBadge" class="font-mono-tech text-xs font-bold px-3 py-1 rounded-full bg-slate-900 text-slate-300 border border-slate-700">FLAT 0.0%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- NFS-Style Progressive Shift Light Bar -->
+    <div class="bg-[#060b0f] border border-slate-800 rounded-xl px-3 py-3.5 flex flex-col gap-2.5 shrink-0">
+      <div class="flex items-center justify-between text-[11px] sm:text-sm font-mono-tech font-extrabold">
+        <span id="nfsLeftLabel" class="text-slate-400">IDLE SHIFT</span>
+        <span id="nfsZoneLabel" class="text-emerald-400 tracking-wider text-xs sm:text-base">BUILD RPM</span>
+        <span id="nfsRightLabel" class="text-emerald-400">GOOD SHIFT</span>
+      </div>
+      <div id="shiftLightBar" class="grid grid-cols-12 gap-1.5">
+        <div class="shift-led"></div><div class="shift-led"></div><div class="shift-led"></div><div class="shift-led"></div>
+        <div class="shift-led"></div><div class="shift-led"></div><div class="shift-led"></div><div class="shift-led"></div>
+        <div class="shift-led"></div><div class="shift-led"></div><div class="shift-led"></div><div class="shift-led"></div>
+      </div>
+    </div>
+
+    <!-- Temporary Speed Simulator -->
+    <div class="bg-[#060b0f] border border-slate-800 rounded-xl px-3 py-2.5 flex flex-col gap-1.5 shrink-0">
+      <div class="flex items-center justify-between text-[10px] sm:text-xs font-mono-tech">
+        <span class="text-slate-400 font-bold">SPEED SIMULATOR</span>
+        <span id="sliderReadout" class="text-emerald-400 font-bold">0 KM/H</span>
+      </div>
+      <input id="speedSlider" type="range" min="0" max="195" step="1" value="0"
+        class="w-full accent-emerald-400 h-2 bg-slate-800 rounded-lg cursor-pointer" />
+    </div>
+
+    <!-- Telemetry Strip -->
+    <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 shrink-0">
+      <div class="bg-[#060b0f] border border-slate-800 rounded-lg p-2 text-center">
+        <div class="text-[10px] font-mono-tech text-emerald-400">GPS</div>
+        <div id="tileGps" class="text-xs font-mono-tech font-bold text-white mt-0.5">SIM</div>
+      </div>
+      <div class="bg-[#060b0f] border border-slate-800 rounded-lg p-2 text-center">
+        <div class="text-[10px] font-mono-tech text-emerald-400">ACC</div>
+        <div id="tileAcc" class="text-xs font-mono-tech font-bold text-white mt-0.5">0.00G</div>
+        <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden mt-1.5 border border-slate-800">
+          <div id="gForceBar" class="h-full bg-emerald-400 rounded-full transition-all duration-75" style="width: 0%;"></div>
+        </div>
+      </div>
+      <div class="bg-[#060b0f] border border-slate-800 rounded-lg p-2 text-center">
+        <div class="text-[10px] font-mono-tech text-emerald-400">HDG</div>
+        <div id="tileHdg" class="text-xs font-mono-tech font-bold text-white mt-0.5">--°</div>
+      </div>
+      <div class="bg-[#060b0f] border border-slate-800 rounded-lg p-2 text-center">
+        <div class="text-[10px] font-mono-tech text-emerald-400">BARO</div>
+        <div id="tileBaro" class="text-xs font-mono-tech font-bold text-white mt-0.5">--</div>
+      </div>
+      <div class="bg-[#060b0f] border border-slate-800 rounded-lg p-2 text-center">
+        <div class="text-[10px] font-mono-tech text-emerald-400">LUX</div>
+        <div id="tileLux" class="text-xs font-mono-tech font-bold text-white mt-0.5">--</div>
+      </div>
+      <div class="bg-[#060b0f] border border-slate-800 rounded-lg p-2 text-center">
+        <div class="text-[10px] font-mono-tech text-emerald-400">BAT</div>
+        <div id="tileBat" class="text-xs font-mono-tech font-bold text-white mt-0.5">--%</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const GEAR_RATIOS = [0, 3.45, 1.88, 1.25, 0.91, 0.73];
+    const IDLE_RPM = 850;
+    const MAX_RPM = 6600;
+    const FINAL_DRIVE_FACTOR = 33.5;
+
+    const SCHEDULES = {
+      ECO: {
+        FLAT:    { up: [0, 12.7, 21.4, 31.3, 39.3, 999], down: [0, 0, 13.5, 21.6, 29.5, 36.2], upRpm: [0, 1650, 1500, 1450, 1400, 0], downRpm: [0, 0, 950, 1000, 1050, 1100] },
+        INCLINE: { up: [0, 14.6, 24.6, 35.9, 45.2, 999], down: [0, 0, 15.6, 24.8, 33.9, 41.6], upRpm: [0, 1897, 1725, 1667, 1610, 0], downRpm: [0, 0, 1092, 1150, 1208, 1265] },
+        DECLINE: { up: [0, 11.5, 19.2, 26.9, 33.7, 999], down: [0, 0, 12.1, 19.4, 26.7, 32.9], upRpm: [0, 1500, 1350, 1250, 1200, 0], downRpm: [0, 0, 850, 900, 950, 1000] }
+      },
+      NORMAL: {
+        FLAT:    { up: [0, 24.0, 40.0, 64.0, 72.0, 999], down: [0, 0, 20.0, 32.0, 48.0, 64.0], upRpm: [0, 3120, 2808, 2969, 2563, 0], downRpm: [0, 0, 1404, 1484, 1709, 1944] },
+        INCLINE: { up: [0, 27.6, 46.0, 73.6, 82.8, 999], down: [0, 0, 23.0, 36.8, 55.2, 73.6], upRpm: [0, 3588, 3229, 3414, 2947, 0], downRpm: [0, 0, 1615, 1707, 1965, 2236] },
+        DECLINE: { up: [0, 21.6, 36.0, 57.6, 64.8, 999], down: [0, 0, 18.0, 28.8, 43.2, 57.6], upRpm: [0, 2808, 2527, 2672, 2307, 0], downRpm: [0, 0, 1264, 1336, 1538, 1750] }
+      },
+      SPORT: {
+        FLAT:    { up: [0, 50.8, 94.0, 142.3, 185.4, 999], down: [0, 0, 65.5, 99.2, 129.2, 151.3], upRpm: [0, 6600, 6600, 6600, 6600, 0], downRpm: [0, 0, 4600, 4600, 4600, 4600] },
+        INCLINE: { up: [0, 50.8, 94.0, 142.3, 185.4, 999], down: [0, 0, 68.4, 103.5, 134.8, 157.9], upRpm: [0, 6600, 6600, 6600, 6600, 0], downRpm: [0, 0, 4800, 4800, 4800, 4800] },
+        DECLINE: { up: [0, 47.7, 88.3, 133.7, 174.1, 999], down: [0, 0, 59.8, 90.5, 118.0, 138.2], upRpm: [0, 6200, 6200, 6200, 6200, 0], downRpm: [0, 0, 4200, 4200, 4200, 4200] }
+      }
+    };
+
+    const state = {
+      mode: 'NORMAL',
+      slope: 'FLAT',
+      gradePct: 0,
+      slopeAuto: true,
+      speedKmh: 0,
+      gear: 1,
+      accG: 0,
+      headingDeg: null,
+      baroText: '--',
+      luxVal: null,
+      liveSensors: true,
+      geoWatchId: null,
+      wakeLock: null,
+      lightSensor: null,
+      baroSensor: null,
+      audioOn: false,
+      stereoProfile: 'BT', // 'BT' (Bluetooth A2DP codec-safe) or 'AUX' (wider wired car stereo)
+      lastRpm: 850
+    };
+
+    // --- Car AUX / Bluetooth A2DP Tuned Web Audio Engine ---
+    const audio = {
+      ctx: null,
+      master: null,
+      limiter: null,
+      btHighCut: null,
+      dcBlock: null,
+      keepAliveGain: null,
+      engineOsc1: null,
+      engineOsc2: null,
+      engineOsc3: null,
+      engineFilter: null,
+      engineGain: null,
+      vtecGain: null,
+      turboOsc1: null,
+      turboOsc2: null,
+      turboGain: null,
+      noiseBuffer: null,
+      buffers: { engine: null, turbo: null, pops: null },
+      engineSource: null,
+      shaper: null,
+      cabFilter: null,
+      subBoost: null,
+      midBark: null,
+      exhaustConvolver: null,
+      lastLoad: 0.2,
+      lastSpeedForLoad: 0,
+      lastTimeForLoad: 0
+    };
+
+    function createNoiseBuffer(ctx) {
+      const bufferSize = ctx.sampleRate * 1.5;
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      return buffer;
+    }
+
+    function applyStereoProfile() {
+      if (!audio.ctx || !audio.btHighCut || !audio.subBoost || !audio.limiter) return;
+      const now = audio.ctx.currentTime;
+      const isBt = state.stereoProfile === 'BT';
+      // Bluetooth SBC/AAC codecs smear harsh >11kHz transients and over-compress heavy sub-bass
+      audio.btHighCut.frequency.setTargetAtTime(isBt ? 10500 : 15500, now, 0.08);
+      audio.subBoost.gain.setTargetAtTime(isBt ? 4.5 : 7.2, now, 0.08);
+      audio.limiter.threshold.setTargetAtTime(isBt ? -6.5 : -3.5, now, 0.08);
+      const btn = document.getElementById('btnStereo');
+      if (btn) btn.textContent = isBt ? 'BT A2DP' : 'AUX HI-FI';
+    }
+
+    function initAudioEngine() {
+      if (audio.ctx) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+
+      const ctx = new AudioCtx();
+
+      // Remove DC offset so car amp / BT codec doesn't clip on low pops
+      const dcBlock = ctx.createBiquadFilter();
+      dcBlock.type = 'highpass';
+      dcBlock.frequency.value = 28;
+
+      // Car-stereo codec anti-harshness rolloff
+      const btHighCut = ctx.createBiquadFilter();
+      btHighCut.type = 'lowpass';
+      btHighCut.frequency.value = 10500;
+      btHighCut.Q.value = 0.7;
+
+      // Brickwall-style car speaker limiter
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -6.5;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.14;
+
+      const master = ctx.createGain();
+      master.gain.value = 0.0;
+
+      master.connect(dcBlock);
+      dcBlock.connect(btHighCut);
+      btHighCut.connect(limiter);
+      limiter.connect(ctx.destination);
+
+      // Subtle inaudible-floor keepalive to stop Bluetooth receivers from sleeping between shifts
+      const keepAliveOsc = ctx.createOscillator();
+      keepAliveOsc.type = 'sine';
+      keepAliveOsc.frequency.value = 32;
+      const keepAliveGain = ctx.createGain();
+      keepAliveGain.gain.value = 0.0001;
+      keepAliveOsc.connect(keepAliveGain);
+      keepAliveGain.connect(ctx.destination);
+      keepAliveOsc.start(ctx.currentTime);
+
+      const engineFilter = ctx.createBiquadFilter();
+      engineFilter.type = 'bandpass';
+      engineFilter.frequency.value = 260;
+      engineFilter.Q.value = 1.6;
+
+      const engineGain = ctx.createGain();
+      engineGain.gain.value = 0.0;
+
+      const engineOsc1 = ctx.createOscillator();
+      engineOsc1.type = 'sawtooth';
+      engineOsc1.frequency.value = 56;
+
+      const engineOsc2 = ctx.createOscillator();
+      engineOsc2.type = 'triangle';
+      engineOsc2.frequency.value = 112;
+
+      const engineOsc3 = ctx.createOscillator();
+      engineOsc3.type = 'sawtooth';
+      engineOsc3.frequency.value = 168;
+
+      const vtecGain = ctx.createGain();
+      vtecGain.gain.value = 0.0;
+
+      engineOsc1.connect(engineFilter);
+      engineOsc2.connect(engineFilter);
+      engineOsc3.connect(engineFilter);
+      engineOsc3.connect(vtecGain);
+      vtecGain.connect(engineFilter);
+
+      engineFilter.connect(engineGain);
+      engineGain.connect(master);
+
+      const turboOsc1 = ctx.createOscillator();
+      turboOsc1.type = 'sine';
+      turboOsc1.frequency.value = 1450;
+
+      const turboOsc2 = ctx.createOscillator();
+      turboOsc2.type = 'triangle';
+      turboOsc2.frequency.value = 1560;
+
+      const turboGain = ctx.createGain();
+      turboGain.gain.value = 0.0;
+
+      turboOsc1.connect(turboGain);
+      turboOsc2.connect(turboGain);
+      turboGain.connect(master);
+
+      const noiseBuffer = createNoiseBuffer(ctx);
+
+      const irLength = Math.floor(ctx.sampleRate * 0.14);
+      const irBuffer = ctx.createBuffer(1, irLength, ctx.sampleRate);
+      const irData = irBuffer.getChannelData(0);
+      for (let i = 0; i < irLength; i++) {
+        const t = i / ctx.sampleRate;
+        const decay = Math.exp(-t * 36);
+        const ring = Math.sin(t * 2 * Math.PI * 1950) * 0.25 + Math.sin(t * 2 * Math.PI * 3400) * 0.14;
+        irData[i] = ((Math.random() * 2 - 1) * 0.75 + ring) * decay;
+      }
+      const exhaustConvolver = ctx.createConvolver();
+      exhaustConvolver.buffer = irBuffer;
+      const exhaustWet = ctx.createGain();
+      exhaustWet.gain.value = 0.24;
+
+      const shaper = ctx.createWaveShaper();
+      const curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) {
+        const x = (i * 2) / 256 - 1;
+        curve[i] = Math.tanh(x * 2.55) + 0.06 * Math.sin(x * Math.PI * 2);
+      }
+      shaper.curve = curve;
+      shaper.oversample = '4x';
+
+      const subBoost = ctx.createBiquadFilter();
+      subBoost.type = 'lowshelf';
+      subBoost.frequency.value = 110;
+      subBoost.gain.value = 4.5;
+
+      const midBark = ctx.createBiquadFilter();
+      midBark.type = 'peaking';
+      midBark.frequency.value = 660;
+      midBark.Q.value = 1.3;
+      midBark.gain.value = 3.5;
+
+      const cabFilter = ctx.createBiquadFilter();
+      cabFilter.type = 'lowpass';
+      cabFilter.frequency.value = 3800;
+      cabFilter.Q.value = 0.85;
+
+      const shaperGain = ctx.createGain();
+      shaperGain.gain.value = 0.92;
+      shaper.connect(subBoost);
+      subBoost.connect(midBark);
+      midBark.connect(cabFilter);
+      cabFilter.connect(shaperGain);
+      shaperGain.connect(master);
+
+      shaper.connect(exhaustConvolver);
+      exhaustConvolver.connect(exhaustWet);
+      exhaustWet.connect(master);
+
+      const now = ctx.currentTime;
+      engineOsc1.start(now);
+      engineOsc2.start(now);
+      engineOsc3.start(now);
+      turboOsc1.start(now);
+      turboOsc2.start(now);
+
+      audio.ctx = ctx;
+      audio.master = master;
+      audio.limiter = limiter;
+      audio.btHighCut = btHighCut;
+      audio.dcBlock = dcBlock;
+      audio.keepAliveGain = keepAliveGain;
+      audio.shaper = shaper;
+      audio.cabFilter = cabFilter;
+      audio.subBoost = subBoost;
+      audio.midBark = midBark;
+      audio.exhaustConvolver = exhaustConvolver;
+      audio.engineOsc1 = engineOsc1;
+      audio.engineOsc2 = engineOsc2;
+      audio.engineOsc3 = engineOsc3;
+      audio.engineFilter = engineFilter;
+      audio.engineGain = engineGain;
+      audio.vtecGain = vtecGain;
+      audio.turboOsc1 = turboOsc1;
+      audio.turboOsc2 = turboOsc2;
+      audio.turboGain = turboGain;
+      audio.noiseBuffer = noiseBuffer;
+
+      applyStereoProfile();
+    }
+
+    function playTurboUpshift(rpm) {
+      if (!state.audioOn || !audio.ctx || !audio.noiseBuffer) return;
+      if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
+      const ctx = audio.ctx;
+      const target = audio.shaper || audio.master;
+      const now = ctx.currentTime;
+      const intensity = 0.65 + 0.35 * Math.max(0, Math.min(1, (rpm - 1500) / 5100));
+      const btScale = state.stereoProfile === 'BT' ? 0.85 : 1.0;
+
+      if (audio.buffers.turbo) {
+        const src = ctx.createBufferSource();
+        src.buffer = audio.buffers.turbo;
+        src.playbackRate.value = 0.92 + intensity * 0.22;
+        const g = ctx.createGain();
+        g.gain.value = Math.min(1.15, 0.88 * intensity * btScale);
+        src.connect(g);
+        g.connect(audio.master);
+        src.start(now);
+        return;
+      }
+
+      const whoosh = ctx.createBufferSource();
+      whoosh.buffer = audio.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(4800 * intensity, now);
+      bp.frequency.exponentialRampToValueAtTime(1600, now + 0.22);
+
+      const whooshGain = ctx.createGain();
+      whooshGain.gain.setValueAtTime(0.001, now);
+      whooshGain.gain.linearRampToValueAtTime(0.3 * intensity * btScale, now + 0.012);
+      whooshGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      whoosh.connect(bp);
+      bp.connect(whooshGain);
+      whooshGain.connect(target);
+      whoosh.start(now, Math.random() * 0.6, 0.26);
+
+      const pulses = 6;
+      for (let i = 0; i < pulses; i++) {
+        const t = now + 0.04 + i * 0.054;
+        const src = ctx.createBufferSource();
+        src.buffer = audio.noiseBuffer;
+
+        const chirp = ctx.createOscillator();
+        chirp.type = 'sine';
+        const cStart = 4200 - i * 480;
+        chirp.frequency.setValueAtTime(cStart, t);
+        chirp.frequency.exponentialRampToValueAtTime(Math.max(1150, cStart * 0.64), t + 0.048);
+
+        const pulseBp = ctx.createBiquadFilter();
+        pulseBp.type = 'bandpass';
+        pulseBp.Q.value = 4.2;
+        pulseBp.frequency.setValueAtTime(cStart, t);
+        pulseBp.frequency.exponentialRampToValueAtTime(Math.max(1050, cStart * 0.64), t + 0.048);
+
+        const g = ctx.createGain();
+        const env = 0.32 * intensity * btScale * Math.pow(0.84, i);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(env, t + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.056);
+
+        const cGain = ctx.createGain();
+        cGain.gain.value = 0.14 * intensity * btScale * Math.pow(0.82, i);
+
+        src.connect(pulseBp);
+        pulseBp.connect(g);
+        g.connect(target);
+
+        chirp.connect(cGain);
+        cGain.connect(target);
+
+        src.start(t, Math.random() * 0.8, 0.065);
+        chirp.start(t);
+        chirp.stop(t + 0.062);
+      }
+    }
+
+    function playDownshiftPops() {
+      if (!state.audioOn || !audio.ctx || !audio.noiseBuffer) return;
+      if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
+      const ctx = audio.ctx;
+      const target = audio.shaper || audio.master;
+      const now = ctx.currentTime;
+      const btScale = state.stereoProfile === 'BT' ? 0.82 : 1.0;
+
+      if (audio.buffers.pops) {
+        const src = ctx.createBufferSource();
+        src.buffer = audio.buffers.pops;
+        src.playbackRate.value = 0.94 + Math.random() * 0.14;
+        const g = ctx.createGain();
+        g.gain.value = 1.05 * btScale;
+        src.connect(g);
+        g.connect(audio.master);
+        src.start(now);
+        return;
+      }
+
+      const popCount = 4 + Math.floor(Math.random() * 2);
+      const liftDelay = 0.045;
+
+      for (let i = 0; i < popCount; i++) {
+        const t = now + liftDelay + i * (0.072 + Math.random() * 0.06);
+        const popLevel = Math.max(0.5, 1.0 - i * 0.14) * btScale;
+
+        const sub = ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(140 + Math.random() * 32, t);
+        sub.frequency.exponentialRampToValueAtTime(36, t + 0.16);
+
+        const subGain = ctx.createGain();
+        subGain.gain.setValueAtTime(0.001, t);
+        subGain.gain.linearRampToValueAtTime(1.1 * popLevel, t + 0.005);
+        subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+
+        sub.connect(subGain);
+        subGain.connect(target);
+        sub.start(t);
+        sub.stop(t + 0.19);
+
+        const src = ctx.createBufferSource();
+        src.buffer = audio.noiseBuffer;
+
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 1.35;
+        bp.frequency.setValueAtTime(620 + Math.random() * 440, t);
+        bp.frequency.exponentialRampToValueAtTime(150, t + 0.15);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.95 * popLevel, t + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(target);
+        src.start(t, Math.random() * 0.8, 0.17);
+      }
+    }
+
+    async function loadAudioSlot(slot, file, labelId) {
+      try {
+        initAudioEngine();
+        if (!audio.ctx) return;
+        const arr = await file.arrayBuffer();
+        const decoded = await audio.ctx.decodeAudioData(arr);
+        audio.buffers[slot] = decoded;
+        const lbl = document.getElementById(labelId);
+        if (lbl) lbl.textContent = `✓ ${file.name.slice(0, 10)}`;
+        updateSampleBadge();
+        if (slot === 'engine') syncEngineSampleLoop();
+      } catch (_) {
+        const lbl = document.getElementById(labelId);
+        if (lbl) lbl.textContent = 'ERR WAV';
+      }
+    }
+
+    function updateSampleBadge() {
+      const count = ['engine', 'turbo', 'pops'].filter(k => Boolean(audio.buffers[k])).length;
+      const btn = document.getElementById('btnSamples');
+      if (btn) btn.textContent = `WAVS: ${count}/3`;
+    }
+
+    function syncEngineSampleLoop() {
+      if (!audio.ctx || !audio.engineFilter) return;
+      if (audio.engineSource) {
+        try { audio.engineSource.stop(); } catch (_) {}
+        audio.engineSource.disconnect();
+        audio.engineSource = null;
+      }
+      if (audio.buffers.engine) {
+        const src = audio.ctx.createBufferSource();
+        src.buffer = audio.buffers.engine;
+        src.loop = true;
+        src.connect(audio.engineFilter);
+        src.start();
+        audio.engineSource = src;
+        if (audio.engineGain) audio.engineGain.gain.value = 0.04;
+      }
+    }
+
+    function updateEngineSound(rpm) {
+      if (!audio.ctx || !audio.engineOsc1) return;
+      const now = audio.ctx.currentTime;
+      const norm = Math.max(0, Math.min(1, (rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM)));
+      const baseHz = Math.max(28, (rpm / 60) * 2);
+
+      const dt = audio.lastTimeForLoad ? Math.max(0.02, Math.min(0.5, now - audio.lastTimeForLoad)) : 0.08;
+      const dv = state.speedKmh - audio.lastSpeedForLoad;
+      audio.lastSpeedForLoad = state.speedKmh;
+      audio.lastTimeForLoad = now;
+      const accelLoad = Math.max(-1, Math.min(1, (dv / dt) / 14));
+      const targetLoad = Math.max(0.12, Math.min(1, norm * 0.65 + Math.max(0, accelLoad) * 0.45));
+      audio.lastLoad = audio.lastLoad * 0.78 + targetLoad * 0.22;
+
+      audio.engineOsc1.frequency.setTargetAtTime(baseHz, now, 0.045);
+      audio.engineOsc2.frequency.setTargetAtTime(baseHz * 2.015, now, 0.045);
+      audio.engineOsc3.frequency.setTargetAtTime(baseHz * 3.01, now, 0.045);
+
+      if (audio.engineSource) {
+        audio.engineSource.playbackRate.setTargetAtTime(0.75 + norm * 1.45, now, 0.06);
+      }
+
+      const filterHz = 210 + norm * 1950 + audio.lastLoad * 520;
+      audio.engineFilter.frequency.setTargetAtTime(filterHz, now, 0.045);
+      audio.engineFilter.Q.setTargetAtTime(1.35 + norm * 1.9, now, 0.045);
+      audio.engineGain.gain.setTargetAtTime(audio.engineSource ? 0.05 : (0.12 + norm * 0.16 + audio.lastLoad * 0.12), now, 0.045);
+
+      if (audio.cabFilter) {
+        audio.cabFilter.frequency.setTargetAtTime(2600 + audio.lastLoad * 2400, now, 0.06);
+      }
+
+      const vtecAmt = !audio.engineSource && rpm > 4800 ? Math.min(1, (rpm - 4800) / 1400) * (0.18 + audio.lastLoad * 0.26) : 0.0;
+      audio.vtecGain.gain.setTargetAtTime(vtecAmt, now, 0.045);
+
+      const spool = Math.max(0, (rpm - 1800) / (MAX_RPM - 1800)) * (0.45 + audio.lastLoad * 0.65);
+      const f1 = 1650 + spool * 4200 + Math.sin(now * 14) * 35 * spool;
+      const f2 = f1 * 1.045;
+      audio.turboOsc1.frequency.setTargetAtTime(f1, now, 0.035);
+      audio.turboOsc2.frequency.setTargetAtTime(f2, now, 0.035);
+      audio.turboGain.gain.setTargetAtTime(Math.min(0.14, spool * 0.11), now, 0.045);
+    }
+
+    function compassDir(deg) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+    }
+
+    function onDeviceOrientation(e) {
+      if (!state.liveSensors) return;
+      let heading = null;
+      if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
+        heading = e.webkitCompassHeading;
+      } else if (typeof e.alpha === 'number' && !Number.isNaN(e.alpha)) {
+        heading = (360 - e.alpha) % 360;
+      }
+      if (heading !== null) {
+        state.headingDeg = heading;
+        const tileHdg = document.getElementById('tileHdg');
+        if (tileHdg) tileHdg.textContent = `${Math.round(heading)}° ${compassDir(heading)}`;
+      }
+      if (!state.slopeAuto || typeof e.beta !== 'number' || Number.isNaN(e.beta)) return;
+      const grade = Math.max(-15, Math.min(15, e.beta * 0.65));
+      state.gradePct = grade;
+      state.slope = grade > 2.5 ? 'INCLINE' : grade < -2.5 ? 'DECLINE' : 'FLAT';
+      updateDashboard();
+    }
+
+    function onDeviceMotion(e) {
+      if (!state.liveSensors) return;
+      const a = e.acceleration;
+      const ag = e.accelerationIncludingGravity;
+      let magG = 0;
+      if (a && typeof a.x === 'number' && typeof a.y === 'number' && typeof a.z === 'number') {
+        magG = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z) / 9.81;
+      } else if (ag && typeof ag.x === 'number' && typeof ag.y === 'number' && typeof ag.z === 'number') {
+        magG = Math.abs(Math.sqrt(ag.x * ag.x + ag.y * ag.y + ag.z * ag.z) - 9.81) / 9.81;
+      } else return;
+      state.accG = state.accG * 0.7 + Math.min(2.5, magG) * 0.3;
+      const tileAcc = document.getElementById('tileAcc');
+      const gForceBar = document.getElementById('gForceBar');
+      if (tileAcc) tileAcc.textContent = `${state.accG.toFixed(2)}G`;
+      if (gForceBar) {
+        const pct = Math.min(100, (state.accG / 1.5) * 100);
+        gForceBar.style.width = `${pct.toFixed(1)}%`;
+        gForceBar.className = `h-full rounded-full transition-all duration-75 ${
+          state.accG > 0.85 ? 'bg-red-400' : state.accG > 0.45 ? 'bg-amber-400' : 'bg-emerald-400'
+        }`;
+      }
+    }
+
+    function computeRpm(speed, gear) {
+      const ratio = GEAR_RATIOS[gear] || 0;
+      if (speed <= 0.5 || ratio <= 0) return IDLE_RPM;
+      return Math.max(IDLE_RPM, Math.min(MAX_RPM, Math.round(speed * ratio * FINAL_DRIVE_FACTOR)));
+    }
+
+    function updateDashboard() {
+      const sched = SCHEDULES[state.mode][state.slope];
+      const prevGear = state.gear;
+      while (state.gear < 5 && state.speedKmh >= sched.up[state.gear]) state.gear += 1;
+      while (state.gear > 1 && state.speedKmh <= sched.down[state.gear]) state.gear -= 1;
+
+      const rpm = computeRpm(state.speedKmh, state.gear);
+      const tol = state.mode === 'SPORT' ? 900 : 550;
+
+      if (state.gear > prevGear) playTurboUpshift(state.lastRpm);
+      else if (state.gear < prevGear) playDownshiftPops();
+      state.lastRpm = rpm;
+      updateEngineSound(rpm);
+
+      document.getElementById('rpmValue').textContent = rpm;
+      document.getElementById('speedValue').textContent = Math.round(state.speedKmh);
+      const sliderReadout = document.getElementById('sliderReadout');
+      if (sliderReadout) sliderReadout.textContent = `${Math.round(state.speedKmh)} KM/H`;
+      const speedSlider = document.getElementById('speedSlider');
+      if (speedSlider && document.activeElement !== speedSlider) speedSlider.value = Math.round(state.speedKmh);
+      document.getElementById('gearBadge').textContent = `GEAR ${state.gear}`;
+      document.getElementById('slopeBadge').textContent =
+        state.liveSensors && state.slopeAuto
+          ? `${state.slope} ${state.gradePct >= 0 ? '+' : ''}${state.gradePct.toFixed(1)}% (AUTO)`
+          : state.slope === 'INCLINE' ? 'INCLINE +5.0%' : state.slope === 'DECLINE' ? 'DECLINE -5.0%' : 'FLAT 0.0%';
+      document.getElementById('tileGps').textContent = state.liveSensors ? 'LIVE' : 'SIM';
+      document.getElementById('tileAcc').textContent = `${state.accG.toFixed(2)}G`;
+
+      const nfsZoneLabel = document.getElementById('nfsZoneLabel');
+      const leds = document.querySelectorAll('#shiftLightBar .shift-led');
+      const nextUpRpm = sched.upRpm[state.gear] || MAX_RPM;
+      const idleShiftTarget = Math.max(IDLE_RPM + 350, nextUpRpm - (state.mode === 'SPORT' ? 900 : 450));
+      const progress = state.speedKmh <= 0.5 ? 0 : Math.max(0, Math.min(1.15, (rpm - IDLE_RPM) / Math.max(1, nextUpRpm - IDLE_RPM)));
+      const litCount = Math.round(Math.min(1, progress) * leds.length);
+
+      leds.forEach((led, idx) => {
+        led.className = 'shift-led';
+        if (idx < litCount) {
+          if (idx < 5) led.classList.add('on-green');
+          else if (idx < 9) led.classList.add('on-amber');
+          else led.classList.add('on-red');
+        }
+        if (progress >= 0.92 && progress <= 1.06 && idx < litCount) led.classList.add('flash-perfect');
+      });
+
+      const nearGood = state.speedKmh > 0.5 && sched.upRpm[state.gear] > 0 && Math.abs(rpm - nextUpRpm) <= tol;
+      const nearIdle = state.speedKmh > 0.5 && sched.upRpm[state.gear] > 0 && rpm >= idleShiftTarget && rpm < nextUpRpm - tol;
+      const tooLate = state.speedKmh > 0.5 && sched.upRpm[state.gear] > 0 && rpm > nextUpRpm + tol;
+
+      if (state.speedKmh <= 0.5) {
+        nfsZoneLabel.textContent = 'IDLE READY';
+        nfsZoneLabel.className = 'text-slate-400 tracking-wider';
+      } else if (tooLate) {
+        nfsZoneLabel.textContent = 'OVERREV • SHIFT NOW!';
+        nfsZoneLabel.className = 'text-red-400 tracking-wider flash-perfect';
+      } else if (nearGood) {
+        nfsZoneLabel.textContent = 'GOOD SHIFT ZONE ★';
+        nfsZoneLabel.className = 'text-emerald-300 tracking-wider flash-perfect';
+      } else if (nearIdle) {
+        nfsZoneLabel.textContent = 'IDLE SHIFT ZONE';
+        nfsZoneLabel.className = 'text-amber-300 tracking-wider';
+      } else {
+        nfsZoneLabel.textContent = `BUILD RPM → ${nextUpRpm}`;
+        nfsZoneLabel.className = 'text-emerald-400 tracking-wider';
+      }
+
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        const active = btn.dataset.mode === state.mode;
+        btn.className = `mode-btn font-mono-tech text-xs font-bold py-2 rounded-lg transition ${
+          active ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:bg-slate-800'
+        }`;
+      });
+    }
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.dataset.mode;
+        updateDashboard();
+      });
+    });
+
+    const speedSlider = document.getElementById('speedSlider');
+    if (speedSlider) {
+      speedSlider.addEventListener('input', (e) => {
+        state.liveSensors = false;
+        const btn = document.getElementById('btnSource');
+        if (btn) {
+          btn.textContent = 'SRC: SIM';
+          btn.className = 'font-mono-tech text-xs font-bold px-3 py-2 rounded-lg border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-800 transition';
+        }
+        state.speedKmh = Number(e.target.value) || 0;
+        updateDashboard();
+      });
+    }
+
+    const btnStereo = document.getElementById('btnStereo');
+    if (btnStereo) {
+      btnStereo.addEventListener('click', () => {
+        state.stereoProfile = state.stereoProfile === 'BT' ? 'AUX' : 'BT';
+        applyStereoProfile();
+      });
+    }
+
+    const btnAudio = document.getElementById('btnAudio');
+    if (btnAudio) {
+      btnAudio.addEventListener('click', async () => {
+        initAudioEngine();
+        if (!audio.ctx) return;
+        state.audioOn = !state.audioOn;
+        if (state.audioOn) {
+          if (audio.ctx.state === 'suspended') {
+            try { await audio.ctx.resume(); } catch (_) {}
+          }
+          audio.master.gain.setTargetAtTime(0.85, audio.ctx.currentTime, 0.05);
+          btnAudio.textContent = 'SND: ON';
+          btnAudio.className = 'font-mono-tech text-xs font-bold px-2.5 py-2 rounded-lg border border-emerald-500/60 bg-emerald-950 text-emerald-300 hover:bg-emerald-900 transition';
+          updateEngineSound(state.lastRpm);
+        } else {
+          audio.master.gain.setTargetAtTime(0.0, audio.ctx.currentTime, 0.05);
+          btnAudio.textContent = 'SND: OFF';
+          btnAudio.className = 'font-mono-tech text-xs font-bold px-2.5 py-2 rounded-lg border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-800 transition';
+        }
+      });
+    }
+
+    const btnSamples = document.getElementById('btnSamples');
+    const sampleLoaderBar = document.getElementById('sampleLoaderBar');
+    if (btnSamples && sampleLoaderBar) {
+      btnSamples.addEventListener('click', () => {
+        sampleLoaderBar.classList.toggle('hidden');
+        sampleLoaderBar.classList.toggle('grid');
+      });
+    }
+
+    document.getElementById('fileEngine')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) loadAudioSlot('engine', f, 'lblSampleEngine');
+    });
+    document.getElementById('fileTurbo')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) loadAudioSlot('turbo', f, 'lblSampleTurbo');
+    });
+    document.getElementById('filePops')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) loadAudioSlot('pops', f, 'lblSamplePops');
+    });
+
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator && !state.wakeLock) {
+        try {
+          state.wakeLock = await navigator.wakeLock.request('screen');
+          state.wakeLock.addEventListener('release', () => { state.wakeLock = null; });
+        } catch (_) {}
+      }
+    }
+
+    function releaseWakeLock() {
+      if (state.wakeLock) {
+        try { state.wakeLock.release(); } catch (_) {}
+        state.wakeLock = null;
+      }
+    }
+
+    async function startLiveSensors() {
+      state.liveSensors = true;
+      state.slopeAuto = true;
+      const btn = document.getElementById('btnSource');
+      if (btn) {
+        btn.textContent = 'SRC: LIVE';
+        btn.className = 'font-mono-tech text-xs font-bold px-3 py-2 rounded-lg border border-emerald-500/60 bg-emerald-950 text-emerald-300 hover:bg-emerald-900 transition';
+      }
+      await requestWakeLock();
+      window.addEventListener('deviceorientation', onDeviceOrientation);
+      window.addEventListener('devicemotion', onDeviceMotion);
+
+      if (navigator.geolocation && state.geoWatchId === null) {
+        state.geoWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            if (typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed)) {
+              state.speedKmh = Math.max(0, Math.min(195, pos.coords.speed * 3.6));
+            }
+            if (typeof pos.coords.altitude === 'number' && !Number.isNaN(pos.coords.altitude)) {
+              const estHpa = 1013.25 * Math.pow(1 - 2.25577e-5 * pos.coords.altitude, 5.25588);
+              state.baroText = `~${Math.round(estHpa)} hPa`;
+              const tileBaro = document.getElementById('tileBaro');
+              if (tileBaro) tileBaro.textContent = state.baroText;
+            }
+            document.getElementById('tileGps').textContent = 'LOCK';
+            updateDashboard();
+          },
+          () => { document.getElementById('tileGps').textContent = 'ERR'; },
+          { enableHighAccuracy: true, maximumAge: 500, timeout: 5000 }
+        );
+      }
+      updateDashboard();
+    }
+
+    function stopLiveSensors() {
+      state.liveSensors = false;
+      const btn = document.getElementById('btnSource');
+      if (btn) {
+        btn.textContent = 'SRC: SIM';
+        btn.className = 'font-mono-tech text-xs font-bold px-3 py-2 rounded-lg border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-800 transition';
+      }
+      releaseWakeLock();
+      window.removeEventListener('deviceorientation', onDeviceOrientation);
+      window.removeEventListener('devicemotion', onDeviceMotion);
+      if (state.geoWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(state.geoWatchId);
+        state.geoWatchId = null;
+      }
+      state.slopeAuto = true;
+      state.gradePct = 0;
+      state.slope = 'FLAT';
+      state.accG = 0;
+      updateDashboard();
+    }
+
+    document.getElementById('btnSource').addEventListener('click', () => {
+      if (state.liveSensors) stopLiveSensors();
+      else startLiveSensors();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.liveSensors) requestWakeLock();
+    });
+
+    if (navigator.getBattery) {
+      navigator.getBattery().then(bat => {
+        const updateBat = () => {
+          document.getElementById('tileBat').textContent = `${Math.round(bat.level * 100)}%`;
+        };
+        updateBat();
+        bat.addEventListener('levelchange', updateBat);
+      }).catch(() => {});
+    }
+
+    try { startLiveSensors(); } catch (_) { updateDashboard(); }
+  </script>
+</body>
+</html>
